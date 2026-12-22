@@ -1,0 +1,20 @@
+[submodule "x_mail"]
+	path = x_mail
+	url = https://github.com/Bowen-Xue-ac2/x_mail.git
+	branch = master
+[submodule "x_slack"]
+	path = x_slack
+	url = https://github.com/Bowen-Xue-ac2/x_slack.git
+	branch = main
+[submodule "x_notion"]
+	path = x_notion
+	url = https://github.com/Bowen-Xue-ac2/x_notion.git
+	branch = main
+[submodule "x_vpn"]
+	path = x_vpn
+	url = https://github.com/Bowen-Xue-ac2/x_vpn.git
+	branch = main
+[submodule "x_git"]
+	path = x_git
+	url = https://github.com/Bowen-Xue-ac2/x_git.git
+	branch = main

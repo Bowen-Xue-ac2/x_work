@@ -1,0 +1,16 @@
+# Track the launcher, documentation and five gitlinks explicitly.
+/*
+!/.gitignore
+!/.gitmodules
+!/README.md
+!/x_work.ps1
+!/x_mail/
+!/x_notion/
+!/x_slack/
+!/x_git/
+!/x_vpn/
+*.exe
+*.zip
+*.log
+.env*
+*.workspaces.json
