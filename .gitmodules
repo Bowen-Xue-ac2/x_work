@@ -18,3 +18,7 @@
 	path = x_git
 	url = https://github.com/Bowen-Xue-ac2/x_git.git
 	branch = main
+[submodule "x_chat"]
+	path = x_chat
+	url = https://github.com/Bowen-Xue-ac2/x_chat.git
+	branch = main

@@ -6,6 +6,7 @@ $apps = @(
     @{Name='x_notion'; File='x_notion.ps1'; Keys='3','notion';        Label='Notes';       Color='156;220;254'}
     @{Name='x_vpn';    File='x_vpn.cmd';    Keys='4','vpn','vpn_x';   Label='VPN control'; Color='255;213;128'; LegacyFile='vpn_x.cmd'}
     @{Name='x_git';    File='x_git.ps1';    Keys='5','git','github';  Label='GitHub';      Color='244;135;113'}
+    @{Name='x_chat';   File='x_chat.ps1';   Keys='6','chat','wechat','weixin','wx'; Label='WeChat'; Color='72;211;143'}
 )
 
 function Start-XWorkClient($app, $clientArgs) {
@@ -24,7 +25,7 @@ if ($args.Count -gt 0 -and -not $plain) {
     $choice = $args[0]
     if ($choice -in '--help','-h','help') {
         'x_work [--no-color | --list | CLIENT [ARGS...]]'
-        'Select by number or name. Examples: x_work mail_x, x_work notion --demo'
+        'Select by number or name. Examples: x_work mail_x, x_work notion --demo, x_work chat'
         return
     }
     if ($choice -ne '--list') {
@@ -61,7 +62,7 @@ while ($true) {
             "  $mark  $name  $($app.Label)"
         }
         ''
-        if ($interactive) { '  Up/Down  Enter  |  1-5  |  Q quit' }
+        if ($interactive) { "  Up/Down  Enter  |  1-$($apps.Count)  |  Q quit" }
     )
     if (-not $interactive) { $lines; return }
     if ($redraw -and [Console]::WindowWidth -gt 36 -and [Console]::CursorTop -ge $lines.Count) {
@@ -73,7 +74,7 @@ while ($true) {
     if ($key.Key -in 'Escape','Q') { return }
     if ($key.Key -in 'UpArrow','K') { $index = ($index + $apps.Count - 1) % $apps.Count; continue }
     if ($key.Key -in 'DownArrow','J') { $index = ($index + 1) % $apps.Count; continue }
-    if ($key.KeyChar -match '^[1-5]$') { $index = [int][string]$key.KeyChar - 1 }
+    if ($key.KeyChar -match '^[1-9]$' -and [int][string]$key.KeyChar -le $apps.Count) { $index = [int][string]$key.KeyChar - 1 }
     elseif ($key.Key -ne 'Enter') { continue }
     $redraw = $false
     try { Start-XWorkClient $apps[$index] @() }

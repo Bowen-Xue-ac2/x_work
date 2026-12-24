@@ -1,4 +1,4 @@
-# Track the launcher, documentation and five gitlinks explicitly.
+# Track the launcher, documentation and six gitlinks explicitly.
 /*
 !/.gitignore
 !/.gitmodules
@@ -9,6 +9,7 @@
 !/x_slack/
 !/x_git/
 !/x_vpn/
+!/x_chat/
 *.exe
 *.zip
 *.log
