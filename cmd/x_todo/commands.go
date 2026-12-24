@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Bowen-Xue-ac2/x_work/desk"
+	"github.com/Bowen-Xue-ac2/x_work/todo"
+	"golang.org/x/term"
+)
+
+const usage = "x_work todo [list | sync | add TITLE | done T01 | undo | status | login] [--json] [--demo]"
+
+func command(ctx context.Context, args []string) error {
+	var filtered []string
+	color := os.Getenv("NO_COLOR") == ""
+	demo, jsonMode := false, false
+	for _, a := range args {
+		switch a {
+		case "--no-color":
+			color = false
+		case "--demo":
+			demo = true
+		case "--json":
+			jsonMode = true
+		case "--help", "-h":
+			fmt.Println(usage)
+			return nil
+		case "--version":
+			fmt.Println("x_todo 1.0")
+			return nil
+		default:
+			filtered = append(filtered, a)
+		}
+	}
+	args = filtered
+	tty := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	if len(args) > 0 && args[0] == "picker" {
+		if !tty {
+			return fmt.Errorf("picker requires an interactive terminal")
+		}
+		return showPicker(demo, color)
+	}
+	if len(args) == 0 && tty && !jsonMode {
+		s := desk.NewShell(demo, color)
+		s.Prompt = func() string { return "x_work / todo" }
+		s.Done = func(line string) bool { return slices.Contains([]string{"exit", "quit", "q", "back"}, line) }
+		s.Execute = func(line string) error {
+			c, stop := context.WithTimeout(context.Background(), 40*time.Second)
+			defer stop()
+			fields := strings.Fields(line)
+			if len(fields) > 0 && fields[0] == "todo" {
+				fields = fields[1:]
+			}
+			if len(fields) > 0 && fields[0] == "help" {
+				fmt.Fprintln(&s.Capture, usage)
+				return nil
+			}
+			return s.Todo(c, fields, nil)
+		}
+		s.Complete = func(prefix, word string) []string {
+			var choices []string
+			for _, v := range []string{"list", "sync", "add ", "done T", "undo", "quit"} {
+				if strings.HasPrefix(v, word) {
+					choices = append(choices, v)
+				}
+			}
+			return choices
+		}
+		fmt.Fprintln(&s.Capture, "  X_WORK  /  TODO\n\n  add TITLE    done T01    undo    sync    quit")
+		if s.Rail.Board != nil {
+			if state, e := s.Rail.Board.Sync(ctx, false); e == nil {
+				s.Rail.State = state
+				fmt.Fprintln(&s.Capture, "\n"+state.List())
+			} else {
+				fmt.Fprintln(&s.Capture, e)
+			}
+		}
+		return s.Run()
+	}
+	var b *todo.Board
+	if demo {
+		b = todo.Demo()
+	} else {
+		var e error
+		b, e = todo.Open()
+		if e != nil {
+			return e
+		}
+	}
+	s, e := b.Read()
+	if e != nil {
+		return e
+	}
+	if len(args) > 0 && args[0] == "done" && s.Updated.IsZero() {
+		return fmt.Errorf("run x_todo list first")
+	}
+	updated, e := b.Execute(ctx, s, args, nil)
+	if e != nil {
+		return e
+	}
+	if jsonMode {
+		return json.NewEncoder(os.Stdout).Encode(updated.Items)
+	}
+	fmt.Println(updated.List())
+	return nil
+}
