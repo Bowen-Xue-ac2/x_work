@@ -1,6 +1,6 @@
 # X_WORK
 
-Six terminal clients share one PowerShell launcher. Open the picker with `x_work` or jump straight to a client by name or number.
+Combo for terminal clients share one PowerShell launcher. Open the picker with `x_work` or jump straight to a client by name or number.
 
 | Key | Repository | Command | What you can do |
 | :--: | --- | --- | --- |
