@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/Bowen-Xue-ac2/x_work/desk"
 	"github.com/Bowen-Xue-ac2/x_work/todo"
 	"golang.org/x/term"
 	"io"
@@ -12,6 +13,9 @@ import (
 
 func main() {
 	if err := run(); err != nil {
+		if err == desk.ErrReturnHome {
+			os.Exit(75)
+		}
 		fmt.Fprintln(os.Stderr, todo.Clean(err.Error()))
 		os.Exit(1)
 	}

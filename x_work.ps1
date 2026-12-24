@@ -2,12 +2,52 @@
 $bin = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
 $apps = @(
     @{Name='x_mail';   File='x_mail.ps1';   Keys='1','mail','mail_x'; Label='Inbox';       Color='78;201;176'}
-    @{Name='x_slack';  File='x_slack.ps1';  Keys='2','slack';         Label='Chat';        Color='198;160;255'}
+    @{Name='x_chat';   File='x_chat.ps1';   Keys='2','chat','wechat','weixin','wx','slack','x_slack','tg','tele','telegram','wa','whatsapp'; Label='Slack / WeChat / Telegram / WhatsApp'; Color='72;211;143'}
     @{Name='x_notion'; File='x_notion.ps1'; Keys='3','notion';        Label='Notes';       Color='156;220;254'}
-    @{Name='x_vpn';    File='x_vpn.cmd';    Keys='4','vpn','vpn_x';   Label='VPN control'; Color='255;213;128'; LegacyFile='vpn_x.cmd'}
+    @{Name='x_vpn';    File='vpn_x.cmd';    Keys='4','vpn','vpn_x';   Label='VPN control'; Color='255;213;128'}
     @{Name='x_git';    File='x_git.ps1';    Keys='5','git','github';  Label='GitHub';      Color='244;135;113'}
-    @{Name='x_chat';   File='x_chat.ps1';   Keys='6','chat','wechat','weixin','wx'; Label='WeChat'; Color='72;211;143'}
+    @{Name='x_cal';    File='x_cal.ps1';    Keys='6','cal','calendar','gcal'; Label='Google Calendar'; Color='145;170;255'}
+    @{Name='x_drive';  File='x_drive.ps1';  Keys='7','drive','cloud'; Label='Google / OneDrive / Quark'; Color='241;174;249'}
+    @{Name='x_todo';   File='x_todo.ps1';   Keys='t','todo','todoist'; Label='Todoist'; Color='198;160;255'}
 )
+
+function Start-XWorkNetworkPanel($launcher) {
+    # Use the same mapped directories and core. A standalone vpn_x command
+    # keeps the installed UI, including its normal start and recovery paths.
+    $exe = Join-Path $env:LOCALAPPDATA 'Programs\X_work\x_vpn_beta.exe'
+    $scriptFile = Get-Item -LiteralPath $PSCommandPath
+    if ($scriptFile.LinkType) { $scriptFile = $scriptFile.ResolveLinkTarget($true) }
+    $mapping = Join-Path $scriptFile.DirectoryName 'x_vpn\.local'
+    $data = Get-Item -LiteralPath (Join-Path $mapping 'data') -ErrorAction SilentlyContinue
+    $core = Get-Item -LiteralPath (Join-Path $mapping 'core') -ErrorAction SilentlyContinue
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !$core.LinkType -or !$data.LinkType) {
+        & $launcher
+        return
+    }
+    $dataDir = $data.ResolveLinkTarget($true).FullName
+    $homeDir = $core.ResolveLinkTarget($true).FullName
+    $binary = Join-Path $homeDir 'mihomo.exe'
+    if (!(Test-Path -LiteralPath $binary -PathType Leaf)) { & $launcher; return }
+    $savedPanel,$savedScan,$savedColor = $env:X_WORK_TODO_PANEL,$env:MIHOMO_TUI_NO_SCAN,$env:NO_COLOR
+    try {
+        $env:X_WORK_TODO_PANEL = '1'
+        $env:MIHOMO_TUI_NO_SCAN = '1'
+        if ($plain) { $env:NO_COLOR = '1' }
+        & $launcher status --json *> $null
+        if ($LASTEXITCODE) {
+            & $launcher start
+            if ($LASTEXITCODE) { return }
+        }
+        & $exe --data $dataDir --home $homeDir --bin $binary
+        $goHome = $LASTEXITCODE -eq 75 -and $env:X_WORK_PICKER -ne '1'
+    } finally {
+        $env:X_WORK_TODO_PANEL,$env:MIHOMO_TUI_NO_SCAN,$env:NO_COLOR = $savedPanel,$savedScan,$savedColor
+    }
+    if ($goHome) {
+        if ($plain) { & $PSCommandPath --no-color } else { & $PSCommandPath }
+        $global:LASTEXITCODE = 0
+    }
+}
 
 function Start-XWorkClient($app, $clientArgs) {
     $path = Join-Path $bin $app.File
@@ -17,21 +57,58 @@ function Start-XWorkClient($app, $clientArgs) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing launcher: $path"
     }
-    & $path @clientArgs
+    if ($app.Name -eq 'x_vpn' -and !$clientArgs.Count) { Start-XWorkNetworkPanel $path; return }
+    if (-not $plain) { & $path @clientArgs; return }
+    if ($app.Name -in 'x_git','x_notion' -and '--no-color' -notin $clientArgs) { $clientArgs = @('--no-color') + $clientArgs }
+    $saved = $env:NO_COLOR
+    try {
+        $env:NO_COLOR = '1'
+        & $path @clientArgs
+    } finally { $env:NO_COLOR = $saved }
 }
 
-$plain = $args.Count -gt 0 -and $args[0] -eq '--no-color'
-if ($args.Count -gt 0 -and -not $plain) {
+function Start-XWorkPickerClient($app, $clientArgs) {
+    $previous = $env:X_WORK_PICKER
+    try {
+        $env:X_WORK_PICKER = '1'
+        Start-XWorkClient $app $clientArgs
+    } finally { $env:X_WORK_PICKER = $previous }
+}
+
+$plain = ![string]::IsNullOrEmpty($env:NO_COLOR)
+if ($args.Count -gt 0 -and $args[0] -eq '--no-color') { $plain = $true; $args = @($args | Select-Object -Skip 1) }
+$demo = $args.Count -eq 1 -and $args[0] -eq '--demo'
+if ($demo) { $args = @() }
+if ($args.Count -eq 1 -and $args[0] -eq '--version') { 'X_WORK β'; return }
+if ($args.Count -gt 0) {
     $choice = $args[0]
+    if ($choice -eq 'pair') {
+        Start-XWorkClient $apps[1] @($args)
+        exit $LASTEXITCODE
+    }
     if ($choice -in '--help','-h','help') {
-        'x_work [--no-color | --list | CLIENT [ARGS...]]'
-        'Select by number or name. Examples: x_work mail_x, x_work notion --demo, x_work chat'
+        'x_work [--no-color] [--demo | --list | CLIENT [ARGS...]]'
+        'X_WORK β    mail · chat · notion · vpn · git · cal · drive · todo'
+        'Home   1–7 launch   T Todoist   N notifications   [ ] filter   / search   R sync   Q exit'
+        'Notice   Enter preview   O open   Ctrl+T add to Todoist   L chat logins'
+        'Chat   1 / 2 Slack   3 WeChat   4 Telegram   5 WhatsApp   x_work tg   x_work wa'
+        'Login  x_chat pair   x_work pair 3    WeChat background  x_chat session status'
+        'Back   cd or cd ..    Home   cd home'
         return
     }
     if ($choice -ne '--list') {
         foreach ($app in $apps) {
             if ($choice -eq $app.Name -or $choice -in $app.Keys) {
-                Start-XWorkClient $app @($args | Select-Object -Skip 1)
+                $clientArgs = @($args | Select-Object -Skip 1)
+                if ($choice -in 'slack','x_slack') { $clientArgs = @('slack') + $clientArgs }
+                if ($choice -in 'tg','tele','telegram') { $clientArgs = @('-w','4') + $clientArgs }
+                if ($choice -in 'wa','whatsapp') { $clientArgs = @('-w','5') + $clientArgs }
+                if ($choice -in 'wechat','weixin','wx') {
+                    if ($clientArgs.Count -gt 0 -and $clientArgs[0] -in 'login','sync','check','status','send','db','local') {
+                        $clientArgs = @('wechat') + $clientArgs
+                    } else { $clientArgs = @('-w','3') + $clientArgs }
+                }
+                Start-XWorkClient $app $clientArgs
                 exit $LASTEXITCODE
             }
         }
@@ -41,7 +118,24 @@ if ($args.Count -gt 0 -and -not $plain) {
 }
 
 $interactive = -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected -and '--list' -notin $args
-$vt = $interactive -and $Host.UI.SupportsVirtualTerminal
+$picker = Join-Path $env:LOCALAPPDATA 'Programs\X_work\x_todo.exe'
+if ($interactive -and (Test-Path -LiteralPath $picker -PathType Leaf)) {
+    $opts = @('picker')
+    if ($demo) { $opts += '--demo' }
+    if ($plain) { $opts += '--no-color' }
+    while ($true) {
+        & $picker @opts
+        $choice = $LASTEXITCODE
+        if ($choice -eq 0) { return }
+        if ($choice -lt 11 -or $choice -gt (10 + $apps.Count)) { break }
+        $launchArgs = @()
+        if ($demo) { $launchArgs += '--demo' }
+        try { Start-XWorkPickerClient $apps[$choice - 11] @($launchArgs) }
+        catch { Write-Warning $_.Exception.Message }
+    }
+}
+if ($demo -and $interactive) { throw 'Home demo requires x_todo.exe.' }
+$vt = $interactive -and $Host.UI.SupportsVirtualTerminal -and !$env:NO_COLOR
 $esc = [char]27
 function Format-XWorkText($rgb, $label) {
     if ($vt -and -not $plain) { return "${esc}[1;38;2;${rgb}m${label}${esc}[0m" }
@@ -53,16 +147,16 @@ $redraw = $false
 while ($true) {
     $lines = @(
         ''
-        '  ' + (Format-XWorkText '78;201;176' 'X_WORK') + '   /   Choose a client'
+        '  ' + (Format-XWorkText '78;201;176' 'X_WORK β') + '   /   Choose a client'
         ''
         for ($i = 0; $i -lt $apps.Count; $i++) {
             $app = $apps[$i]
             $mark = if ($interactive -and $i -eq $index) { '>' } else { ' ' }
-            $name = Format-XWorkText $app.Color ('{0}  {1,-10}' -f ($i+1), $app.Name)
+            $name = Format-XWorkText $app.Color ('{0}  {1,-10}' -f $app.Keys[0], $app.Name)
             "  $mark  $name  $($app.Label)"
         }
         ''
-        if ($interactive) { "  Up/Down  Enter  |  1-$($apps.Count)  |  Q quit" }
+        if ($interactive) { "  Up/Down  Enter  |  1-7  |  T Todoist  |  Q quit" }
     )
     if (-not $interactive) { $lines; return }
     if ($redraw -and [Console]::WindowWidth -gt 36 -and [Console]::CursorTop -ge $lines.Count) {
@@ -74,9 +168,10 @@ while ($true) {
     if ($key.Key -in 'Escape','Q') { return }
     if ($key.Key -in 'UpArrow','K') { $index = ($index + $apps.Count - 1) % $apps.Count; continue }
     if ($key.Key -in 'DownArrow','J') { $index = ($index + 1) % $apps.Count; continue }
-    if ($key.KeyChar -match '^[1-9]$' -and [int][string]$key.KeyChar -le $apps.Count) { $index = [int][string]$key.KeyChar - 1 }
+    if ($key.Key -eq 'T') { $index = $apps.Count - 1 }
+    elseif ($key.KeyChar -match '^[1-7]$') { $index = [int][string]$key.KeyChar - 1 }
     elseif ($key.Key -ne 'Enter') { continue }
     $redraw = $false
-    try { Start-XWorkClient $apps[$index] @() }
+    try { Start-XWorkPickerClient $apps[$index] @() }
     catch { Write-Warning $_.Exception.Message }
 }

@@ -31,8 +31,8 @@ func command(ctx context.Context, args []string) error {
 		case "--help", "-h":
 			fmt.Println(usage)
 			return nil
-		case "--version":
-			fmt.Println("x_todo 1.0")
+		case "--version", "version":
+			fmt.Println("x_todo · X_WORK β")
 			return nil
 		default:
 			filtered = append(filtered, a)
@@ -49,6 +49,12 @@ func command(ctx context.Context, args []string) error {
 	if len(args) == 0 && tty && !jsonMode {
 		s := desk.NewShell(demo, color)
 		s.Prompt = func() string { return "x_work / todo" }
+		s.Bookmark = func(line string) func() bool {
+			if line == "help" {
+				return func() bool { return true }
+			}
+			return nil
+		}
 		s.Done = func(line string) bool { return slices.Contains([]string{"exit", "quit", "q", "back"}, line) }
 		s.Execute = func(line string) error {
 			c, stop := context.WithTimeout(context.Background(), 40*time.Second)
@@ -96,6 +102,24 @@ func command(ctx context.Context, args []string) error {
 	s, e := b.Read()
 	if e != nil {
 		return e
+	}
+	if len(args) == 1 && args[0] == "panel" {
+		if term.IsTerminal(int(os.Stdout.Fd())) {
+			return fmt.Errorf("use x_todo list")
+		}
+		v, syncErr := b.Sync(ctx, false)
+		if syncErr == nil {
+			s = v
+		}
+		out := make([]map[string]string, 0, min(30, len(s.Items)))
+		for _, t := range s.Items[:min(30, len(s.Items))] {
+			row := map[string]string{"title": todo.Clean(t.Title), "label": s.Source(t)}
+			if t.Due != nil {
+				row["due"] = todo.Clean(t.Due.Date)
+			}
+			out = append(out, row)
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"count": len(s.Items), "local": syncErr != nil, "rows": out})
 	}
 	if len(args) > 0 && args[0] == "done" && s.Updated.IsZero() {
 		return fmt.Errorf("run x_todo list first")
