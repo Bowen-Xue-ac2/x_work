@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -26,6 +27,11 @@ type Origin struct {
 	URL   string
 }
 
+// SealLocal and OpenLocal share the platform's user-bound cache protection
+// with the desktop activity panel. Neither function handles API credentials.
+func SealLocal(b []byte) ([]byte, error) { return protect(b, true) }
+func OpenLocal(b []byte) ([]byte, error) { return protect(b, false) }
+
 func (o Origin) Key() string {
 	if o.Item == "" {
 		return ""
@@ -36,6 +42,10 @@ func (o Origin) Label() string {
 	switch o.App {
 	case "wechat":
 		return "WeChat"
+	case "telegram":
+		return "Telegram"
+	case "whatsapp":
+		return "WhatsApp"
 	case "slack":
 		return "Slack"
 	case "notion":
@@ -44,6 +54,10 @@ func (o Origin) Label() string {
 		return "GitHub"
 	case "mail":
 		return "Mail"
+	case "calendar":
+		return "Calendar"
+	case "drive":
+		return "Drive"
 	}
 	return "X_WORK"
 }
@@ -72,12 +86,20 @@ func (s Snapshot) Source(t Task) string {
 			return "Slack"
 		case "wechat":
 			return "WeChat"
+		case "telegram":
+			return "Telegram"
+		case "whatsapp":
+			return "WhatsApp"
 		case "github":
 			return "GitHub"
 		case "notion":
 			return "Notion"
 		case "mail":
 			return "Mail"
+		case "calendar":
+			return "Calendar"
+		case "drive":
+			return "Drive"
 		case "x_work":
 			return "X_WORK"
 		}
@@ -110,6 +132,7 @@ type Board struct {
 	demo     *Snapshot
 	demoMu   sync.RWMutex
 	lastDemo Task
+	nextDemo atomic.Uint64
 }
 
 func Open() (*Board, error) {
@@ -284,7 +307,7 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 	}
 	candidate := Task{Title: title, Description: description, Labels: labels}
 	if b.demo != nil {
-		candidate.ID = fmt.Sprintf("d%d", time.Now().UnixNano())
+		candidate.ID = fmt.Sprintf("d%d", b.nextDemo.Add(1))
 	} else {
 		candidate, e = b.c.create(ctx, candidate)
 		if e != nil {

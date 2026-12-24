@@ -137,7 +137,7 @@ func (r *Rail) Rows(w, h int, color bool) []string {
 		if pos+1 >= h-2 {
 			break
 		}
-		colorKey := map[string]string{"GitHub": "147", "Slack": "177", "WeChat": "78", "Mail": "117", "Notion": "111", "X_WORK": "220", "Todoist": "209"}[r.State.Source(t)]
+		colorKey := map[string]string{"GitHub": "147", "Slack": "177", "WeChat": "78", "Telegram": "75", "WhatsApp": "114", "Mail": "117", "Notion": "111", "X_WORK": "220", "Todoist": "209", "Calendar": "141", "Drive": "219"}[r.State.Source(t)]
 		label := Paint(color, "38;5;"+colorKey, r.State.Source(t))
 		due := ""
 		if t.Due != nil {

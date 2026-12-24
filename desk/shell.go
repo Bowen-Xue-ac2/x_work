@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -17,15 +18,24 @@ import (
 
 // Shell is an interactive-only host. Scripts and JSON keep using native streams.
 type Shell struct {
-	Rail                   *Rail
-	Capture                bytes.Buffer
-	Width, Height          int
-	Color                  bool
-	Resize                 func(int)
-	Prompt                 func() string
-	Complete               func(prefix string, word string) []string
-	Execute                func(line string) error
-	Done                   func(line string) bool
+	Rail          *Rail
+	Capture       bytes.Buffer
+	Width, Height int
+	Color         bool
+	StartAtTop    bool
+	// Load fetches the initial data in the background. The returned function
+	// renders on the UI thread, only while the start screen is still current.
+	Load     func() func()
+	Resize   func(int)
+	Prompt   func() string
+	Complete func(prefix string, word string) []string
+	Execute  func(line string) error
+	Done     func(line string) bool
+	// Capture navigation state only. Back never re-executes a command.
+	Bookmark               func(line string) func() bool
+	HasParent              func() bool
+	layers                 []layer
+	home, demo             bool
 	input                  textinput.Model
 	screen, prompt, notice string
 	busy                   bool
@@ -51,6 +61,7 @@ func Input() textinput.Model {
 func NewShell(demo, color bool) *Shell {
 	s := &Shell{Rail: NewRail(demo, false), Width: 100, Height: 28, Color: color && os.Getenv("NO_COLOR") == "", input: Input()}
 	s.taskView = s.Rail.State
+	s.demo = demo
 	return s
 }
 func (s *Shell) Todo(ctx context.Context, args []string, tag func(string) (string, todo.Origin, error)) error {
@@ -71,24 +82,55 @@ func Profile(color bool) colorprofile.Profile {
 	return colorprofile.TrueColor
 }
 func (s *Shell) Run() error {
+	if s.StartAtTop {
+		s.offset = 1 << 20
+	}
 	s.screen = s.Capture.String()
 	s.Capture.Reset()
 	s.prompt = s.Prompt()
 	_, e := tea.NewProgram(s, tea.WithColorProfile(Profile(s.Color))).Run()
+	if e == nil && s.home {
+		return ReturnHome(s.demo, !s.Color)
+	}
 	return e
 }
-func (s *Shell) Init() tea.Cmd { return tea.Batch(s.Rail.Init(), s.input.Focus()) }
+
+type loaded struct{ render func() }
+
+func (s *Shell) Init() tea.Cmd {
+	var background tea.Cmd
+	if load := s.Load; load != nil {
+		background = func() tea.Msg { return loaded{load()} }
+	}
+	return tea.Batch(s.Rail.Init(), s.input.Focus(), background)
+}
 
 type finished struct {
+	page   *layer
+	reset  bool
 	err    error
 	out    string
 	state  todo.Snapshot
 	prompt string
 }
 
-func (s *Shell) exec(line string) finished {
+func (s *Shell) exec(line string, offset int) finished {
+	var page *layer
+	fields := strings.Fields(line)
+	root := len(fields) > 0 && (slices.Contains([]string{"home", "library", "lib", "favorites", "fav", "logout", "login", "login-favorites", "account", "commit", "push"}, fields[0]) || line == "cd /" || line == "cd ~")
+	if !root && s.Bookmark != nil {
+		if restore := s.Bookmark(line); restore != nil {
+			page = &layer{screen: s.screen, offset: offset, restore: restore}
+		}
+	}
 	e := s.Execute(line)
 	result := finished{err: e, out: s.Capture.String(), prompt: s.Prompt()}
+	if e == nil {
+		result.reset = root
+	}
+	if e == nil && result.out != "" && !root {
+		result.page = page
+	}
 	s.Capture.Reset()
 	if s.Rail.Board != nil {
 		result.state, _ = s.Rail.Board.Read()
@@ -103,6 +145,16 @@ func (External) SetStdin(io.Reader)  {}
 func (External) SetStdout(io.Writer) {}
 func (External) SetStderr(io.Writer) {}
 func (s *Shell) submit(line string) tea.Cmd {
+	if nav := Navigate(line); nav != Stay {
+		done, next := s.navigate(nav)
+		if done {
+			return tea.Quit
+		}
+		if next == "" {
+			return nil
+		}
+		line = next
+	}
 	if s.Done(line) {
 		return tea.Quit
 	}
@@ -114,13 +166,13 @@ func (s *Shell) submit(line string) tea.Cmd {
 		return nil
 	}
 	s.taskView = s.Rail.State
+	s.Load = nil
 	if s.frozen != nil {
 		s.taskView = *s.frozen
 	}
 	s.frozen = nil
 	s.busy = true
 	s.notice = "…"
-	s.offset = 0
 	s.input.Reset()
 	s.choices = nil
 	if s.Resize != nil {
@@ -135,16 +187,17 @@ func (s *Shell) submit(line string) tea.Cmd {
 		}
 	}
 	s.historyAt = len(s.history)
+	offset := s.offset
 	if NeedsTerminal(line) {
 		var result finished
-		return tea.Exec(External(func() error { result = s.exec(line); return nil }), func(err error) tea.Msg {
+		return tea.Exec(External(func() error { result = s.exec(line, offset); return nil }), func(err error) tea.Msg {
 			if err != nil {
 				result.err = err
 			}
 			return result
 		})
 	}
-	return func() tea.Msg { return s.exec(line) }
+	return func() tea.Msg { return s.exec(line, offset) }
 }
 func NeedsTerminal(line string) bool {
 	a := strings.Fields(strings.TrimSpace(line))
@@ -152,6 +205,8 @@ func NeedsTerminal(line string) bool {
 		return false
 	}
 	switch a[0] {
+	case "read", "open":
+		return len(a) == 2 && strings.HasPrefix(strings.ToUpper(a[1]), "WF")
 	case "vim", "edit", "login", "login-favorites", "wechatfile", "wechatfiles", "wf", "cs", "codespace", "ssh", "comment", "reply":
 		return true
 	case "lib", "library", "fav", "home", "favorites":
@@ -167,6 +222,15 @@ func (s *Shell) complete(backward bool) {
 	start := strings.LastIndexAny(line, " \t") + 1
 	if len(s.choices) == 0 {
 		s.choices = s.Complete(line[:start], line[start:])
+		if strings.EqualFold(strings.TrimSpace(line[:start]), "cd") {
+			for _, d := range []string{"..", "home"} {
+				if strings.HasPrefix(d, line[start:]) && !slices.Contains(s.choices, d) {
+					s.choices = append(s.choices, d)
+				}
+			}
+		} else if start == 0 && strings.HasPrefix("cd", line) && !slices.Contains(s.choices, "cd") {
+			s.choices = append(s.choices, "cd")
+		}
 		s.selected = 0
 	} else if backward {
 		s.selected = (s.selected + len(s.choices) - 1) % len(s.choices)
@@ -186,7 +250,35 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		s.Width = max(1, x.Width)
 		s.Height = max(1, x.Height)
+	case loaded:
+		if x.render != nil && s.Load != nil && !s.busy {
+			s.Load = nil
+			if s.Resize != nil {
+				w, _ := Columns(s.Width)
+				s.Resize(w)
+			}
+			x.render()
+			if s.Capture.Len() > 0 {
+				s.screen = s.Capture.String()
+				s.Capture.Reset()
+				s.prompt = s.Prompt()
+				if s.StartAtTop {
+					s.offset = 1 << 20
+				}
+			}
+		}
+		return s, nil
 	case finished:
+		if x.reset {
+			s.layers = nil
+		}
+		if x.page != nil {
+			if len(s.layers) >= 40 {
+				s.layers[0] = layer{}
+				s.layers = s.layers[1:]
+			}
+			s.layers = append(s.layers, *x.page)
+		}
 		s.busy = false
 		s.notice = ""
 		if x.err != nil {
@@ -194,6 +286,10 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if x.out != "" {
 			s.screen = x.out
+			s.offset = 0
+			if s.StartAtTop {
+				s.offset = 1 << 20
+			}
 		}
 		if x.prompt != "" {
 			s.prompt = x.prompt
@@ -321,7 +417,7 @@ func (s *Shell) View() tea.View {
 	for len(visible) < height {
 		visible = append(visible, "")
 	}
-	hint := " Tab 补全  ↑↓ 历史  PgUp/PgDn 滚动  todo 待办  Ctrl+Q 退出"
+	hint := " cd .. 上一级 · cd home 主页 · Tab 补全 · PgUp/PgDn · Ctrl+Q 退出"
 	if len(s.choices) > 0 {
 		hint = " " + strings.Join(s.choices[:min(len(s.choices), 6)], "  ")
 	}
@@ -333,8 +429,12 @@ func (s *Shell) View() tea.View {
 		rr.State = *s.frozen
 	}
 	if r == 0 && s.notice == "" {
-		hint = fmt.Sprintf(" Todoist %d  ·  todo  ·  PgUp/PgDn", len(rr.State.Items))
+		hint = fmt.Sprintf(" cd ..  ·  cd home  ·  Todoist %d", len(rr.State.Items))
 	}
 	visible = append(visible, Paint(s.Color, "38;5;243", strings.Repeat("─", w)), s.input.View(), Paint(s.Color, "38;5;221", hint))
-	return Frame(rr.Join(strings.Join(visible, "\n"), s.Width, s.Height, s.Color), s.input.Cursor(), height+1, w, s.Height)
+	page := rr.Join(strings.Join(visible, "\n"), s.Width, s.Height, s.Color)
+	if !s.Color {
+		page = ansi.Strip(page)
+	}
+	return Frame(page, s.input.Cursor(), height+1, w, s.Height)
 }
