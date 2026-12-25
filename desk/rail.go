@@ -13,6 +13,7 @@ import (
 )
 
 type Rail struct {
+	pane    *taskPane
 	Board   *todo.Board
 	State   todo.Snapshot
 	Alert   string
@@ -162,8 +163,8 @@ func (r *Rail) Rows(w, h int, color bool) []string {
 		rows[3] = soft("没有待办")
 	}
 	if h >= 6 {
-		rows[h-2] = soft("todo done T01")
-		rows[h-1] = soft("todo  ·  查看全部")
+		rows[h-2] = soft("F8 浏览 · 点击查看详情")
+		rows[h-1] = soft("todo T01 · todo done T01")
 	}
 	for i, v := range rows {
 		rows[i] = Fit(v, w)

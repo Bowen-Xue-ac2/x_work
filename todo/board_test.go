@@ -50,6 +50,17 @@ func TestPaginationAndStaleCache(t *testing.T) {
 		t.Fatal("lost complete list", e)
 	}
 }
+
+func TestTodoWriteFailureLeavesCopy(t *testing.T) {
+	b := testBoard(t, func(r *http.Request) (*http.Response, error) { return nil, errors.New("offline") })
+	if _, err := b.Add(t.Context(), "saved title", Origin{}); err == nil || !strings.Contains(err.Error(), "drafts show") {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(filepath.Dir(b.file), "drafts"))
+	if err != nil || len(entries) != 1 {
+		t.Fatal("missing local copy", err)
+	}
+}
 func TestTagCloseReopenAndNoPrivateIdentifiers(t *testing.T) {
 	posts := 0
 	closed := false

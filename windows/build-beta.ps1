@@ -37,8 +37,8 @@ try {
     $env:GOMODCACHE = & $go env GOMODCACHE
     [void][IO.Directory]::CreateDirectory($outputPath)
     if ($Check) {
-        Invoke-XWorkBuildStep $go @('test','-mod=readonly','./cmd/...','./desk','./todo')
-        Invoke-XWorkBuildStep $go @('vet','-mod=readonly','./cmd/...','./desk','./todo')
+        Invoke-XWorkBuildStep $go @('test','-mod=readonly','./cmd/...','./desk','./todo','./drafts')
+        Invoke-XWorkBuildStep $go @('vet','-mod=readonly','./cmd/...','./desk','./todo','./drafts')
         Invoke-XWorkBuildStep 'node.exe' (@('--test') + (Get-ChildItem .\cloud -Filter '*.test.mjs' -File).FullName)
     }
     foreach ($pair in @(@('x_todo','./cmd/x_todo'),@('x_cal','./cmd/x_cloud'))) {
@@ -87,8 +87,8 @@ try {
                 [void][IO.Directory]::CreateDirectory($dir)
                 [Environment]::SetEnvironmentVariable($k, $dir, 'Process')
             }
-            $packages = @('./cli','./app','./fetcher','.')
-            $tests = @('-run','Test(MailTodo|MailboxFlagsAndCache|ShellInput|Search|BuildSearch|FetchEnvelope)') + $packages
+            $packages = @('./cli','./app','./fetcher','./internal/editor','.')
+            $tests = @('-run','Test(VimSavesComposer|MailTodo|MailboxFlagsAndCache|ShellInput|Search|BuildSearch|FetchEnvelope)') + $packages
         }
         if ($Check) {
             Invoke-XWorkBuildStep $go (@('test','-mod=readonly','-modfile',$mod) + $tests)

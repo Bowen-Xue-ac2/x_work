@@ -226,6 +226,9 @@ func (p *picker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if c, ok := p.rail.Handle(msg); ok {
 		return p, c
 	}
+	if !p.opening && p.rail.TaskInput(msg, p.width, p.height, nil) {
+		return p, nil
+	}
 	switch x := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width = max(1, x.Width)

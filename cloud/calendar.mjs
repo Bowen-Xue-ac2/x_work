@@ -137,6 +137,7 @@ const guide=[
   "  add today 14:00 +45m 讨论 --where 办公室 --remind 10",
   "  add tomorrow all 休假 · --repeat FREQ=WEEKLY · --guests EMAIL",
   "  move N tomorrow 13:00 14:00 · rename N TITLE",
+  "  vim N   编辑日程描述 · :wq 保存 · drafts 查看本地副本",
   "  edit N @patch.json · respond N accepted · delete N --apply",
   "  todo N [新标题] · sync · --offline · --json · --dry-run",
   "  tools · schema NAME · call NAME @input.json [--apply]"
@@ -296,8 +297,9 @@ export class Calendar{
     if(del||opt["--notify"]||cmd==="respond"||body?.attendees)check(opt["--apply"],"确认目标后附加 --apply")
     const result=await this.api.call(this.account,name,input)
     this.rows=[]
+    check(del?result?.completed===true:result?.id&&(create||result.id===r.event.id),"日历回执不匹配，请先刷新核对，勿重复提交")
     let status="已确认 · "+clean(result.summary||r?.title||"")+" · sync 刷新"
     try{await this.events(this.interval)}catch{status+=" · 离线数据待刷新"}
-    return output(this,result,status)
+    return {...output(this,result,status),changed:true}
   }
 }

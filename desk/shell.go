@@ -45,6 +45,7 @@ type Shell struct {
 	selected               int
 	frozen                 *todo.Snapshot
 	taskView               todo.Snapshot
+	listView               *todo.Snapshot
 }
 
 func Enabled(out io.Writer) bool { return out == os.Stdout && os.Getenv("X_WORK_PLAIN") != "1" }
@@ -64,6 +65,10 @@ func NewShell(demo, color bool) *Shell {
 	s.demo = demo
 	return s
 }
+func (s *Shell) ShowTasks(seen todo.Snapshot) {
+	s.listView = &seen
+	fmt.Fprintln(&s.Capture, seen.List())
+}
 func (s *Shell) Todo(ctx context.Context, args []string, tag func(string) (string, todo.Origin, error)) error {
 	b := s.Rail.Board
 	if b == nil {
@@ -71,7 +76,11 @@ func (s *Shell) Todo(ctx context.Context, args []string, tag func(string) (strin
 	}
 	fresh, e := b.Execute(ctx, s.taskView, args, tag)
 	if e == nil {
-		fmt.Fprintln(&s.Capture, fresh.List())
+		if _, detail := todo.DetailRef(args); detail {
+			fmt.Fprintln(&s.Capture, fresh.List())
+		} else {
+			s.ShowTasks(fresh)
+		}
 	}
 	return e
 }
@@ -120,7 +129,14 @@ func (s *Shell) exec(line string, offset int) finished {
 	root := len(fields) > 0 && (slices.Contains([]string{"home", "library", "lib", "favorites", "fav", "logout", "login", "login-favorites", "account", "commit", "push"}, fields[0]) || line == "cd /" || line == "cd ~")
 	if !root && s.Bookmark != nil {
 		if restore := s.Bookmark(line); restore != nil {
-			page = &layer{screen: s.screen, offset: offset, restore: restore}
+			list := s.listView
+			page = &layer{screen: s.screen, offset: offset, restore: func() bool {
+				if !restore() {
+					return false
+				}
+				s.listView = list
+				return true
+			}}
 		}
 	}
 	e := s.Execute(line)
@@ -145,6 +161,20 @@ func (External) SetStdin(io.Reader)  {}
 func (External) SetStdout(io.Writer) {}
 func (External) SetStderr(io.Writer) {}
 func (s *Shell) submit(line string) tea.Cmd {
+	seen := s.Rail.State
+	if s.frozen != nil {
+		seen = *s.frozen
+	}
+	inList := s.onTodoList()
+	if inList {
+		seen = *s.listView
+	}
+	if s.Rail.TaskCommand(line, seen, inList) {
+		s.input.Reset()
+		s.choices = nil
+		s.frozen = nil
+		return nil
+	}
 	if nav := Navigate(line); nav != Stay {
 		done, next := s.navigate(nav)
 		if done {
@@ -165,11 +195,8 @@ func (s *Shell) submit(line string) tea.Cmd {
 		s.notice = "Pending edits · quit! to discard"
 		return nil
 	}
-	s.taskView = s.Rail.State
+	s.taskView = seen
 	s.Load = nil
-	if s.frozen != nil {
-		s.taskView = *s.frozen
-	}
 	s.frozen = nil
 	s.busy = true
 	s.notice = "…"
@@ -207,7 +234,7 @@ func NeedsTerminal(line string) bool {
 	switch a[0] {
 	case "read", "open":
 		return len(a) == 2 && strings.HasPrefix(strings.ToUpper(a[1]), "WF")
-	case "vim", "edit", "login", "login-favorites", "wechatfile", "wechatfiles", "wf", "cs", "codespace", "ssh", "comment", "reply":
+	case "vim", "edit", "recover", "login", "login-favorites", "wechatfile", "wechatfiles", "wf", "cs", "codespace", "ssh", "comment", "reply":
 		return true
 	case "lib", "library", "fav", "home", "favorites":
 		return strings.Contains(line, "--watch")
@@ -222,6 +249,28 @@ func (s *Shell) complete(backward bool) {
 	start := strings.LastIndexAny(line, " \t") + 1
 	if len(s.choices) == 0 {
 		s.choices = s.Complete(line[:start], line[start:])
+		head := strings.ToLower(strings.TrimSpace(line[:start]))
+		if head == "cd" || head == "todo" || head == "todo open" {
+			seen := s.Rail.State
+			if s.frozen != nil {
+				seen = *s.frozen
+			}
+			if s.onTodoList() {
+				seen = *s.listView
+			}
+			var tasks []string
+			for i := range seen.Items {
+				ref := fmt.Sprintf("T%02d", i+1)
+				if strings.HasPrefix(ref, strings.ToUpper(line[start:])) {
+					tasks = append(tasks, ref)
+				}
+			}
+			if s.onTodoList() || head != "cd" {
+				s.choices = append(tasks, s.choices...)
+			} else {
+				s.choices = append(s.choices, tasks...)
+			}
+		}
 		if strings.EqualFold(strings.TrimSpace(line[:start]), "cd") {
 			for _, d := range []string{"..", "home"} {
 				if strings.HasPrefix(d, line[start:]) && !slices.Contains(s.choices, d) {
@@ -242,9 +291,17 @@ func (s *Shell) complete(backward bool) {
 		s.input.CursorEnd()
 	}
 }
+
+func (s *Shell) onTodoList() bool {
+	return s.listView != nil && strings.HasPrefix(strings.TrimSpace(s.screen), "◆  Todoist ·")
+}
+
 func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, ok := s.Rail.Handle(msg); ok {
 		return s, cmd
+	}
+	if !s.busy && s.Rail.TaskInput(msg, s.Width, s.Height, s.frozen) {
+		return s, nil
 	}
 	switch x := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -398,6 +455,9 @@ func Frame(body string, cursor *tea.Cursor, row, width, height int) tea.View {
 	return v
 }
 func (s *Shell) View() tea.View {
+	if v, ok := s.Rail.TaskView(s.Width, s.Height, s.Color); ok {
+		return v
+	}
 	if s.Height < 7 || s.Width < 26 {
 		return Frame("Enlarge terminal · Ctrl+Q", nil, 0, s.Width, s.Height)
 	}
@@ -419,7 +479,7 @@ func (s *Shell) View() tea.View {
 	}
 	hint := " cd .. 上一级 · cd home 主页 · Tab 补全 · PgUp/PgDn · Ctrl+Q 退出"
 	if len(s.choices) > 0 {
-		hint = " " + strings.Join(s.choices[:min(len(s.choices), 6)], "  ")
+		hint = fmt.Sprintf(" Tab %d/%d  › ", s.selected+1, len(s.choices)) + strings.Join(s.choices[s.selected:min(len(s.choices), s.selected+6)], "  ")
 	}
 	if s.notice != "" {
 		hint = " " + s.notice
@@ -428,7 +488,7 @@ func (s *Shell) View() tea.View {
 	if s.frozen != nil {
 		rr.State = *s.frozen
 	}
-	if r == 0 && s.notice == "" {
+	if r == 0 && s.notice == "" && len(s.choices) == 0 {
 		hint = fmt.Sprintf(" cd ..  ·  cd home  ·  Todoist %d", len(rr.State.Items))
 	}
 	visible = append(visible, Paint(s.Color, "38;5;243", strings.Repeat("─", w)), s.input.View(), Paint(s.Color, "38;5;221", hint))

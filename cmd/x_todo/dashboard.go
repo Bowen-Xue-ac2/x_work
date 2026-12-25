@@ -288,6 +288,9 @@ func (p *picker) timeline(w, h int) []string {
 	return lines
 }
 func (p *picker) View() tea.View {
+	if v, ok := p.rail.TaskView(p.width, p.height, p.color); ok {
+		return v
+	}
 	w, right := desk.Columns(p.width)
 	h := p.height
 	if w < 28 || h < 9 {
@@ -386,7 +389,7 @@ func (p *picker) View() tea.View {
 	}
 	if right > 0 {
 		side := p.rail.Rows(right, h, p.color)
-		side[h-2] = p.ink("247", "T  打开 Todoist")
+		side[h-2] = p.ink("247", "T 打开 Todoist · F8 详情")
 		side[h-1] = p.ink("247", "N  选消息   +  加待办")
 		for i := range rows {
 			rows[i] += " " + p.ink("239", "│") + " " + desk.Fit(side[i], right)

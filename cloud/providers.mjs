@@ -1,6 +1,7 @@
 // X_WORK's account and transport boundary. Only typed provider requests cross
 // this boundary. Request data travels on the parent application's pipes.
-import {readFile, writeFile, mkdir} from "node:fs/promises"
+import {readFile, writeFile, mkdir, link, unlink,open} from "node:fs/promises"
+import {randomUUID} from "node:crypto"
 import {createReadStream} from "node:fs"
 import {createHash} from "node:crypto"
 import {createRequire} from "node:module"
@@ -28,6 +29,16 @@ export async function digest(file){
   const hash=createHash("sha256")
   for await(const chunk of createReadStream(file))hash.update(chunk)
   return hash.digest("hex")
+}
+// Only publish a complete, flushed export and never overwrite a file that
+// appeared while the download was in progress.
+export async function saveExport(file,bytes){
+  const tmp=join(dirname(file),"."+randomUUID()+".part")
+  const handle=await open(tmp,"wx",0o600)
+  try{
+    try{await handle.writeFile(bytes);await handle.sync()}finally{await handle.close()}
+    await link(tmp,file)
+  }finally{await unlink(tmp).catch(()=>{})}
 }
 export async function loadConfig(){
   let cfg={}
@@ -143,7 +154,9 @@ export class Providers {
     const r=await fetch(u,{headers:{Authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(90000)})
     check(r.ok,"Drive export HTTP "+r.status)
     const b=Buffer.from(await r.arrayBuffer())
-    await writeFile(file,b,{flag:"wx",mode:0o600})
+    const size=r.headers.get("content-length")
+    check(size===null||r.headers.has("content-encoding")||Number(size)===b.length,"Drive 导出不完整")
+    await saveExport(file,b)
     return {output:file,bytes:b.length}
   }
   async files(){

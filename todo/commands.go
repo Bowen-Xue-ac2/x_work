@@ -10,6 +10,9 @@ import (
 // Execute resolves task numbers against the displayed snapshot, even if a
 // different X_WORK client has since refreshed the shared cache.
 func (b *Board) Execute(ctx context.Context, seen Snapshot, args []string, tag func(string) (string, Origin, error)) (Snapshot, error) {
+	if ref, ok := DetailRef(args); ok {
+		return seen.selectDetail(ref)
+	}
 	if b == nil {
 		return seen, ErrLogin
 	}
@@ -51,6 +54,9 @@ func (b *Board) Execute(ctx context.Context, seen Snapshot, args []string, tag f
 	}
 }
 func (s Snapshot) List() string {
+	if s.detail != "" {
+		return s.detail
+	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "  ◆  Todoist · %d\n", len(s.Items))
 	for i, t := range s.Items {
@@ -63,6 +69,6 @@ func (s Snapshot) List() string {
 	if len(s.Items) == 0 {
 		out.WriteString("  没有待办\n")
 	}
-	out.WriteString("  todo add TITLE · todo done T01 · todo undo · todo sync")
+	out.WriteString("  todo T01 详情 · F8 浏览 · todo add TITLE · todo done T01 · todo undo · todo sync")
 	return out.String()
 }

@@ -69,6 +69,13 @@ func (f Feed) Valid(slot int) bool {
 	return true
 }
 
+// IsWhatsAppMetaAI requires a bot address as well as the conversation name.
+// A contact or group called Meta AI still receives normal notifications.
+func IsWhatsAppMetaAI(peer, name string) bool {
+	return strings.HasSuffix(peer, "@bot") &&
+		strings.EqualFold(strings.Join(strings.Fields(name), " "), "Meta AI")
+}
+
 // Window removes expired entries on every read, even if the network is down.
 // New observations replace stale copies, including edits and read flags.
 func Window(now time.Time, items ...[]Activity) []Activity {
@@ -78,6 +85,10 @@ func Window(now time.Time, items ...[]Activity) []Activity {
 	for _, list := range items {
 		for _, v := range list {
 			if v.When < minStamp || v.When > now.Unix() {
+				continue
+			}
+			// Apply on every read so old cached replies cannot return offline.
+			if !v.Outgoing && v.Slot == 5 && v.Source.App == "whatsapp" && IsWhatsAppMetaAI(v.Source.Peer, v.Room) {
 				continue
 			}
 			id := v.Source.Key()

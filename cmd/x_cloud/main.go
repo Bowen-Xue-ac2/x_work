@@ -35,13 +35,14 @@ type response struct {
 	} `json:"items"`
 }
 type host struct {
-	mode    string
-	command *exec.Cmd
-	input   io.WriteCloser
-	output  *bufio.Reader
-	data    response
-	width   int
-	color   bool
+	offline, demo bool
+	mode          string
+	command       *exec.Cmd
+	input         io.WriteCloser
+	output        *bufio.Reader
+	data          response
+	width         int
+	color         bool
 }
 
 func (h *host) start() error {
@@ -74,6 +75,9 @@ func (h *host) start() error {
 }
 func (h *host) close() { _ = h.input.Close(); _ = h.command.Wait() }
 func (h *host) ask(args []string, line string) error {
+	return h.checkpointRequest(args, line)
+}
+func (h *host) request(args []string, line string) error {
 	b, e := json.Marshal(map[string]any{"args": args, "line": line, "color": h.color, "width": h.width, "cwd": workingDirectory()})
 	if e != nil {
 		return e
@@ -122,6 +126,9 @@ func run() error {
 		return errors.New("use x_cal or x_drive")
 	}
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "drafts" {
+		return cloudDrafts(os.Stdout, mode, args[1:])
+	}
 	if slices.Contains(args, "--version") {
 		fmt.Println(mode + " · X_WORK β")
 		return nil
@@ -138,6 +145,8 @@ func run() error {
 		}
 	}
 	h := &host{mode: mode, width: 96, color: tty && os.Getenv("NO_COLOR") == "" && !slices.Contains(args, "--no-color") && !slices.Contains(args, "--json")}
+	h.offline = slices.Contains(args, "--offline")
+	h.demo = slices.Contains(args, "--demo")
 	if e := h.start(); e != nil {
 		return e
 	}
@@ -174,12 +183,21 @@ func run() error {
 	s.Done = func(line string) bool { return slices.Contains([]string{"exit", "quit", "q", "quit!"}, line) }
 	s.Execute = func(line string) error {
 		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == "drafts" {
+			return cloudDrafts(&s.Capture, h.mode, fields[1:])
+		}
+		if len(fields) > 0 && fields[0] == "vim" && h.mode == "x_cal" {
+			if len(fields) != 2 {
+				return errors.New("vim N · edit an event description")
+			}
+			return h.editCalendar(&s.Capture, fields[1])
+		}
 		if len(fields) > 0 && fields[0] == "todo" {
 			if offline {
 				if len(fields) > 1 {
 					return errors.New("offline")
 				}
-				fmt.Fprintln(&s.Capture, s.Rail.State.List())
+				s.ShowTasks(s.Rail.State)
 				return nil
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
@@ -196,7 +214,10 @@ func run() error {
 	}
 	s.Complete = func(prefix, word string) []string {
 		var out []string
-		choices := append(slices.Clone(h.data.Hints), "todo", "quit")
+		choices := append(slices.Clone(h.data.Hints), "todo", "quit", "drafts")
+		if h.mode == "x_cal" {
+			choices = append(choices, "vim")
+		}
 		if prefix == "todo " {
 			choices = []string{"add", "done", "sync", "undo", "ls"}
 		} else if prefix == "schema " || prefix == "call " {

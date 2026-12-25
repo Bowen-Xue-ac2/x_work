@@ -35,6 +35,37 @@ func TestActivityWindow(t *testing.T) {
 		t.Fatal("cross-source")
 	}
 }
+func TestWindowOmitsOnlyWhatsAppMetaAIReplies(t *testing.T) {
+	now := time.Unix(200000, 0)
+	prompt := Activity{When: now.Unix(), Slot: 5, Room: "Meta AI", Outgoing: true,
+		Source: todo.Origin{App: "whatsapp", Space: "sample", Peer: "assistant@bot", Item: "prompt"}}
+	reply := prompt
+	reply.Outgoing, reply.Unread, reply.Source.Item = false, true, "reply"
+	otherBot := reply
+	otherBot.Room, otherBot.Source.Peer = "Another assistant", "second@bot"
+	contact := reply
+	contact.Source.Peer = "personal@s.whatsapp.net"
+	group := reply
+	group.Source.Peer = "team@g.us"
+	telegram := reply
+	telegram.Slot, telegram.Source.App = 4, "telegram"
+	old := reply
+	old.Room, old.Source.Item = "  META   AI ", "cached"
+	items := Window(now, []Activity{prompt, reply, otherBot, contact, group, telegram}, []Activity{old, reply})
+	if len(items) != 5 {
+		t.Fatalf("kept %d entries", len(items))
+	}
+	got := map[string]Activity{}
+	for _, a := range items {
+		got[a.Source.Key()] = a
+	}
+	for _, a := range []Activity{prompt, otherBot, contact, group, telegram} {
+		if v, ok := got[a.Source.Key()]; !ok || v.Outgoing != a.Outgoing || v.Unread != a.Unread {
+			t.Fatalf("lost or changed %s", a.Source.Peer)
+		}
+	}
+}
+
 func TestActivityProtectedLocalCache(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows DPAPI")

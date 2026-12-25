@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Bowen-Xue-ac2/x_work/drafts"
+	"github.com/Bowen-Xue-ac2/x_work/internal/localdata"
 	"github.com/gofrs/flock"
 )
 
@@ -26,6 +28,8 @@ type Origin struct {
 	Item  string
 	URL   string
 }
+
+func protect(raw []byte, wrap bool) ([]byte, error) { return localdata.Protect(raw, wrap) }
 
 // SealLocal and OpenLocal share the platform's user-bound cache protection
 // with the desktop activity panel. Neither function handles API credentials.
@@ -63,6 +67,7 @@ func (o Origin) Label() string {
 }
 
 type Snapshot struct {
+	detail     string
 	Items      []Task
 	Sources    map[string]Origin
 	Updated    time.Time
@@ -127,12 +132,13 @@ func (s *Snapshot) sort() {
 }
 
 type Board struct {
-	c        *Client
-	file     string
-	demo     *Snapshot
-	demoMu   sync.RWMutex
-	lastDemo Task
-	nextDemo atomic.Uint64
+	draftStore drafts.Store
+	c          *Client
+	file       string
+	demo       *Snapshot
+	demoMu     sync.RWMutex
+	lastDemo   Task
+	nextDemo   atomic.Uint64
 }
 
 func Open() (*Board, error) {
@@ -149,7 +155,11 @@ func Open() (*Board, error) {
 		return nil, e
 	}
 	name := fmt.Sprintf("%x.bin", sha256.Sum256([]byte("todoist:"+c.account.User)))
-	return &Board{c: c, file: filepath.Join(dir, name)}, nil
+	store, err := drafts.Local()
+	if err != nil {
+		return nil, err
+	}
+	return &Board{c: c, file: filepath.Join(dir, name), draftStore: store}, nil
 }
 func Demo() *Board {
 	return &Board{demo: &Snapshot{Updated: time.Now(), Sources: map[string]Origin{}, Items: []Task{
@@ -309,9 +319,23 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 	if b.demo != nil {
 		candidate.ID = fmt.Sprintf("d%d", b.nextDemo.Add(1))
 	} else {
+		store := b.draftStore
+		if store.Dir == "" {
+			store.Dir = filepath.Join(filepath.Dir(b.file), "drafts")
+		}
+		d := drafts.New("todo", filepath.Base(b.file), key, "Todoist · "+label)
+		d.Body = []byte(title)
+		d.State = "unconfirmed"
+		if err := store.Save(d); err != nil {
+			return s, fmt.Errorf("待办草稿保存失败，未提交 · %w", err)
+		}
 		candidate, e = b.c.create(ctx, candidate)
 		if e != nil {
-			return s, e
+			return s, fmt.Errorf("待办未确认 · 先 sync 核对 · x_work drafts show %s · %w", d.ID, e)
+		}
+		if store.Drop(d.ID) != nil {
+			d.State = "saved"
+			_ = store.Save(d)
 		}
 	}
 	s.Items = append(s.Items, candidate)

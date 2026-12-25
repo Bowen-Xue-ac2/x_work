@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/Bowen-Xue-ac2/x_work/desk"
+	"github.com/Bowen-Xue-ac2/x_work/drafts"
 	"github.com/Bowen-Xue-ac2/x_work/todo"
 	"golang.org/x/term"
 	"io"
@@ -24,6 +25,13 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Second)
 	defer cancel()
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "drafts" {
+		store, err := drafts.Local()
+		if err != nil {
+			return err
+		}
+		return store.Run(os.Stdout, "", "", args[1:])
+	}
 	if len(args) > 0 && args[0] == "login" {
 		var raw []byte
 		var e error

@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 )
 
-const usage = "x_work todo [list | sync | add TITLE | done T01 | undo | status | login] [--json] [--demo]"
+const usage = "x_work todo [list | T01 | open T01 | sync | add TITLE | done T01 | undo | status | login] [--json] [--demo]"
 
 func command(ctx context.Context, args []string) error {
 	var filtered []string
@@ -71,22 +71,25 @@ func command(ctx context.Context, args []string) error {
 		}
 		s.Complete = func(prefix, word string) []string {
 			var choices []string
-			for _, v := range []string{"list", "sync", "add ", "done T", "undo", "quit"} {
+			for _, v := range []string{"list", "open T", "sync", "add ", "done T", "undo", "quit"} {
 				if strings.HasPrefix(v, word) {
 					choices = append(choices, v)
 				}
 			}
 			return choices
 		}
-		fmt.Fprintln(&s.Capture, "  X_WORK  /  TODO\n\n  add TITLE    done T01    undo    sync    quit")
+		s.StartAtTop = true
 		if s.Rail.Board != nil {
 			if state, e := s.Rail.Board.Sync(ctx, false); e == nil {
 				s.Rail.State = state
-				fmt.Fprintln(&s.Capture, "\n"+state.List())
+				s.ShowTasks(state)
 			} else {
 				fmt.Fprintln(&s.Capture, e)
 			}
+		} else {
+			fmt.Fprintln(&s.Capture, todo.ErrLogin)
 		}
+		fmt.Fprintln(&s.Capture, "  F8 浏览    open T01    add TITLE    done T01    undo    sync    quit")
 		return s.Run()
 	}
 	var b *todo.Board
@@ -103,7 +106,7 @@ func command(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	if len(args) == 1 && args[0] == "panel" {
+	if len(args) == 1 && args[0] == "panel" || len(args) == 2 && args[0] == "panel" && args[1] == "details" {
 		if term.IsTerminal(int(os.Stdout.Fd())) {
 			return fmt.Errorf("use x_todo list")
 		}
@@ -112,8 +115,11 @@ func command(ctx context.Context, args []string) error {
 			s = v
 		}
 		out := make([]map[string]string, 0, min(30, len(s.Items)))
-		for _, t := range s.Items[:min(30, len(s.Items))] {
+		for i, t := range s.Items[:min(30, len(s.Items))] {
 			row := map[string]string{"title": todo.Clean(t.Title), "label": s.Source(t)}
+			if len(args) == 2 {
+				row["detail"], _ = s.Detail(fmt.Sprint(i + 1))
+			}
 			if t.Due != nil {
 				row["due"] = todo.Clean(t.Due.Date)
 			}

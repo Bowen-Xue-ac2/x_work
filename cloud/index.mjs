@@ -67,8 +67,10 @@ async function processRequest(req){
   if(app.demo&&!app.json)result.text="  DEMO · 内存样例\n"+result.text
   const hints=cmd==="tools"?(await app.api.catalog(app.scope)).map(v=>v.name):[]
   const page={...result,prompt:clean(app.prompt),hints:app.hints,items:route(app),tools:hints}
+  // Even writes initiated by an external editor invalidate prior row numbers.
+  if(result.changed){trail.length=0;current=null}
   if(interactive){
-    if(cmd==="home" || cmd==="accounts" || opt["--apply"])trail.length=0
+    if(result.changed||cmd==="home" || cmd==="accounts" || opt["--apply"])trail.length=0
     else if(prev && !back && !["sync","refresh","pwd","login"].includes(cmd) && prev.page.text!==page.text){
       trail.push(prev)
       if(trail.length>24)trail.shift()

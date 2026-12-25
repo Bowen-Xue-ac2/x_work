@@ -82,6 +82,10 @@ if ($demo) { $args = @() }
 if ($args.Count -eq 1 -and $args[0] -eq '--version') { 'X_WORK β'; return }
 if ($args.Count -gt 0) {
     $choice = $args[0]
+    if ($choice -eq 'drafts') {
+        & (Join-Path $env:LOCALAPPDATA 'Programs\X_work\x_todo.exe') @args
+        exit $LASTEXITCODE
+    }
     if ($choice -eq 'pair') {
         Start-XWorkClient $apps[1] @($args)
         exit $LASTEXITCODE
@@ -94,6 +98,7 @@ if ($args.Count -gt 0) {
         'Chat   1 / 2 Slack   3 WeChat   4 Telegram   5 WhatsApp   x_work tg   x_work wa'
         'Login  x_chat pair   x_work pair 3    WeChat background  x_chat session status'
         'Back   cd or cd ..    Home   cd home'
+        'Drafts  x_work drafts   ·   drafts show ID   ·   drafts export ID FILE'
         return
     }
     if ($choice -ne '--list') {

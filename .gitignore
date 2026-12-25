@@ -18,6 +18,14 @@
 !/desk/
 /desk/*
 !/desk/*.go
+!/drafts/
+/drafts/*
+!/drafts/*.go
+!/internal/
+/internal/*
+!/internal/localdata/
+/internal/localdata/*
+!/internal/localdata/*.go
 !/cmd/
 /cmd/*
 !/cmd/x_todo/

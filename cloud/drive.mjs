@@ -11,6 +11,7 @@ const guide=[
   "  1 Google main   2 Google second   3 OneDrive   4 夸克",
   "  ls · pwd · cd N|NAME|..|/ · workspace · open N · info N",
   "  search WORD · next · prev · all · sync · home",
+  "  drafts  查看未确认的重命名和目录操作 · 重试前先核对网盘",
   "  mkdir NAME · rename N NAME · mv N FOLDER · cp N FOLDER [NAME]",
   "  upload PATH [NAME] · download N PATH · export N PATH",
   "  transfers ID · resume ID (Google / OneDrive) · permissions N",
@@ -348,6 +349,6 @@ export class Drive{
     }
     if(write){this.rows=[];this.pages=[]}
     const value=result?.accepted?{state:"accepted · 等待服务端完成",...result}:result
-    return output(this,value)
+    return {...output(this,value),changed:write}
   }
 }
