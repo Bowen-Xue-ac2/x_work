@@ -41,7 +41,7 @@ try {
         Invoke-XWorkBuildStep $go @('vet','-mod=readonly','./cmd/...','./desk','./todo','./drafts')
         Invoke-XWorkBuildStep 'node.exe' (@('--test') + (Get-ChildItem .\cloud -Filter '*.test.mjs' -File).FullName)
     }
-    foreach ($pair in @(@('x_todo','./cmd/x_todo'),@('x_cal','./cmd/x_cloud'))) {
+    foreach ($pair in @(@('x_todo','./cmd/x_todo'),@('x_task','./cmd/x_task'),@('x_cal','./cmd/x_cloud'))) {
         Invoke-XWorkBuildStep $go @('build','-mod=readonly','-trimpath','-buildvcs=false','-ldflags','-s -w','-o',"$outputPath\$($pair[0]).exe",$pair[1])
     }
     Copy-Item -LiteralPath "$outputPath\x_cal.exe" -Destination "$outputPath\x_drive.exe"
@@ -52,6 +52,7 @@ try {
     }
     if (!(Test-Path -LiteralPath "$outputPath\cloud\index.mjs" -PathType Leaf)) { throw 'Missing local cloud runtime.' }
     if ($Check) {
+        Invoke-XWorkBuildStep "$outputPath\x_task.exe" @('--demo','--once','ports','7897')
         Invoke-XWorkBuildStep "$outputPath\x_cal.exe" @('--demo','today')
         Invoke-XWorkBuildStep "$outputPath\x_drive.exe" @('--demo','-w','1','ls')
     }

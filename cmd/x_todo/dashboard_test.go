@@ -104,6 +104,14 @@ func TestHomeSelectionAndTodo(t *testing.T) {
 	if p.choice != 7 {
 		t.Fatal("client")
 	}
+	homeKey(p, '8')
+	if p.choice != 8 || apps[p.choice-1].name != "x_task" {
+		t.Fatal("task manager")
+	}
+	homeKey(p, 't')
+	if p.choice != 9 || apps[p.choice-1].name != "x_todo" {
+		t.Fatal("Todoist shortcut")
+	}
 }
 
 func TestClientSwitchDoesNotWaitForNetworkReader(t *testing.T) {

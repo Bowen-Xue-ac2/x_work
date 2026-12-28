@@ -43,6 +43,7 @@ var apps = []struct{ key, name, detail, shade string }{
 	{"5", "x_git", "GitHub", "209"},
 	{"6", "x_cal", "Calendar", "147"},
 	{"7", "x_drive", "Cloud files", "219"},
+	{"8", "x_task", "Task manager", "79"},
 	{"T", "x_todo", "Todoist", "177"},
 }
 

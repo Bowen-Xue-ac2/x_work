@@ -86,9 +86,9 @@ func (p *picker) top(w int, t traffic) []string {
 	card := func(i int) string { return p.app(i, wide) + p.app(i+4, wide) }
 	rows := []string{}
 	if w < 31 || p.height < 14 {
-		return []string{p.bold("79", " 1–7  Apps  T  Todoist") + p.ink("247", "  ·  "+apps[p.index].name)}
+		return []string{p.bold("79", " 1–8  Apps  T  Todoist") + p.ink("247", "  ·  "+apps[p.index].name)}
 	}
-	left := p.bold("79", "  APPS") + p.ink("244", "   ↑ ↓   Enter")
+	left := p.bold("79", "  APPS") + p.ink("244", "   ↑ ↓  ") + p.app(len(apps)-1, wide)
 	if w < cols+42 {
 		rows = append(rows, left)
 		for i := range 4 {
@@ -294,7 +294,7 @@ func (p *picker) View() tea.View {
 	w, right := desk.Columns(p.width)
 	h := p.height
 	if w < 28 || h < 9 {
-		return desk.Frame("X_WORK β · 1–7  T  Q", nil, 0, w, h)
+		return desk.Frame("X_WORK β · 1–8  T  Q", nil, 0, w, h)
 	}
 	t := totals(p.now, p.items)
 	title := p.bold("79", " ◆ X_WORK β") + p.ink("248", "  /  Workspaces")
@@ -353,7 +353,7 @@ func (p *picker) View() tea.View {
 		foot = append(foot, p.ink("221", " N 消息   / 搜索   T 待办   R 刷新   Q 退出"))
 	}
 	if h >= 21 && !p.editing {
-		txt := " 1–7 启动   L 登录   Tab 切换   [ ] 筛选来源"
+		txt := " 1–8 启动   L 登录   Tab 切换   [ ] 筛选来源"
 		if p.feeds[3].Login {
 			txt = " 微信会话过期 · L → 3 扫码续登   Tab 切换   [ ] 筛选"
 		}

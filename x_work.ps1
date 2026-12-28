@@ -8,6 +8,7 @@ $apps = @(
     @{Name='x_git';    File='x_git.ps1';    Keys='5','git','github';  Label='GitHub';      Color='244;135;113'}
     @{Name='x_cal';    File='x_cal.ps1';    Keys='6','cal','calendar','gcal'; Label='Google Calendar'; Color='145;170;255'}
     @{Name='x_drive';  File='x_drive.ps1';  Keys='7','drive','cloud'; Label='Google / OneDrive / Quark'; Color='241;174;249'}
+    @{Name='x_task';   File='x_task.ps1';   Keys='8','task','tasks','htop','taskmgr'; Label='Task manager'; Color='78;201;176'}
     @{Name='x_todo';   File='x_todo.ps1';   Keys='t','todo','todoist'; Label='Todoist'; Color='198;160;255'}
 )
 
@@ -92,8 +93,9 @@ if ($args.Count -gt 0) {
     }
     if ($choice -in '--help','-h','help') {
         'x_work [--no-color] [--demo | --list | CLIENT [ARGS...]]'
-        'X_WORK β    mail · chat · notion · vpn · git · cal · drive · todo'
-        'Home   1–7 launch   T Todoist   N notifications   [ ] filter   / search   R sync   Q exit'
+        'X_WORK β    mail · chat · notion · vpn · git · cal · drive · task · todo'
+        'Home   1–8 launch   T Todoist   N notifications   [ ] filter   / search   R sync   Q exit'
+        'Task   x_work task   ·   x_work task ports 7897   ·   x_work task --help'
         'Notice   Enter preview   O open   Ctrl+T add to Todoist   L chat logins'
         'Chat   1 / 2 Slack   3 WeChat   4 Telegram   5 WhatsApp   x_work tg   x_work wa'
         'Login  x_chat pair   x_work pair 3    WeChat background  x_chat session status'
@@ -161,7 +163,7 @@ while ($true) {
             "  $mark  $name  $($app.Label)"
         }
         ''
-        if ($interactive) { "  Up/Down  Enter  |  1-7  |  T Todoist  |  Q quit" }
+        if ($interactive) { "  Up/Down  Enter  |  1-8  |  T Todoist  |  Q quit" }
     )
     if (-not $interactive) { $lines; return }
     if ($redraw -and [Console]::WindowWidth -gt 36 -and [Console]::CursorTop -ge $lines.Count) {
@@ -174,7 +176,7 @@ while ($true) {
     if ($key.Key -in 'UpArrow','K') { $index = ($index + $apps.Count - 1) % $apps.Count; continue }
     if ($key.Key -in 'DownArrow','J') { $index = ($index + 1) % $apps.Count; continue }
     if ($key.Key -eq 'T') { $index = $apps.Count - 1 }
-    elseif ($key.KeyChar -match '^[1-7]$') { $index = [int][string]$key.KeyChar - 1 }
+    elseif ($key.KeyChar -match '^[1-8]$') { $index = [int][string]$key.KeyChar - 1 }
     elseif ($key.Key -ne 'Enter') { continue }
     $redraw = $false
     try { Start-XWorkPickerClient $apps[$index] @() }

@@ -31,6 +31,9 @@
 !/cmd/x_todo/
 /cmd/x_todo/*
 !/cmd/x_todo/*.go
+!/cmd/x_task/
+/cmd/x_task/*
+!/cmd/x_task/*.go
 !/cmd/x_cloud/
 /cmd/x_cloud/*
 !/cmd/x_cloud/*.go
@@ -42,6 +45,11 @@
 /windows/*
 !/windows/x_todo.ps1
 !/windows/x_todo.cmd
+!/windows/x_task.ps1
+!/windows/x_task.cmd
+!/windows/X_WORK-signin.ps1
+!/windows/x_vpn-signin.ps1
+!/windows/x_vpn-signin.test.ps1
 !/windows/x_cal.cmd
 !/windows/x_cal.ps1
 !/windows/x_drive.cmd

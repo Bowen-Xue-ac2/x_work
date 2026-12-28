@@ -49,7 +49,12 @@ type ActivitySource struct {
 	Name, Scope string
 	Collect     func(context.Context, time.Time) Feed
 	Close       func()
+	visible     func([]Activity) []Activity
 }
+
+// Apply local visibility after joining the cached and live views. Keeping
+// the underlying feed intact also makes restoring a hidden item reversible.
+func (s *ActivitySource) SetVisibility(f func([]Activity) []Activity) { s.visible = f }
 
 func (f Feed) Valid(slot int) bool {
 	if f.Slot != slot || slot < 0 || slot >= FeedSlots {
@@ -276,7 +281,11 @@ func WorkFeed(parent context.Context, args []string, makeSource func(bool) Activ
 		// Closing the reader in the home panel stops network work and device CLIs.
 		go func() { _, _ = io.Copy(io.Discard, os.Stdin); stop() }()
 	}
-	f := makeSource(cached).load(ctx, cached)
+	source := makeSource(cached)
+	f := source.load(ctx, cached)
+	if source.visible != nil {
+		f.Items = source.visible(f.Items)
+	}
 	if pipe {
 		if json.NewEncoder(os.Stdout).Encode(f) != nil {
 			return 1
