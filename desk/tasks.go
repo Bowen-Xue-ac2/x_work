@@ -16,6 +16,7 @@ type taskPane struct {
 	index, scroll    int
 	detail, fromList bool
 	input, alert     string
+	saving           bool
 }
 
 func (r *Rail) openTasks(seen todo.Snapshot, ref string) {
@@ -96,6 +97,9 @@ func (r *Rail) TaskInput(msg tea.Msg, w, h int, frozen *todo.Snapshot) bool {
 		return false
 	}
 	move := func(delta int) {
+		if p.input != "" || p.saving {
+			return
+		}
 		if p.detail {
 			p.scroll = max(0, p.scroll+delta)
 		} else {
@@ -120,7 +124,7 @@ func (r *Rail) TaskInput(msg tea.Msg, w, h int, frozen *todo.Snapshot) bool {
 			move(3)
 		}
 	case tea.MouseClickMsg:
-		if v.Button == tea.MouseLeft && !p.detail && v.Y >= 2 && v.Y < h-1 {
+		if v.Button == tea.MouseLeft && !p.detail && p.input == "" && !p.saving && v.Y >= 2 && v.Y < h-1 {
 			i := p.scroll + v.Y - 2
 			if i < len(p.seen.Items) {
 				p.pick(fmt.Sprint(i + 1))
@@ -128,6 +132,21 @@ func (r *Rail) TaskInput(msg tea.Msg, w, h int, frozen *todo.Snapshot) bool {
 		}
 	case tea.KeyPressMsg:
 		k := v.String()
+		if p.saving {
+			return true
+		}
+		if p.input != "" && (k == "right" || k == "left") {
+			return true
+		}
+		if k == "esc" && p.input != "" {
+			p.input, p.alert = "", ""
+			return true
+		}
+		if k == "e" && p.input == "" && len(p.seen.Items) > 0 {
+			p.input = "time "
+			p.alert = ""
+			return true
+		}
 		switch k {
 		case "esc", "left":
 			back()
@@ -147,7 +166,8 @@ func (r *Rail) TaskInput(msg tea.Msg, w, h int, frozen *todo.Snapshot) bool {
 			move(1 << 28)
 		case "backspace":
 			if p.input != "" {
-				p.input = p.input[:len(p.input)-1]
+				runes := []rune(p.input)
+				p.input = string(runes[:len(runes)-1])
 			}
 		case "enter", "right":
 			line := strings.TrimSpace(p.input)
@@ -173,12 +193,21 @@ func (r *Rail) TaskInput(msg tea.Msg, w, h int, frozen *todo.Snapshot) bool {
 			if k == "space" {
 				k = " "
 			}
-			if len(k) == 1 && k[0] >= 32 && k[0] < 127 && len(p.input) < 32 {
-				p.input += k
+			if len([]rune(k)) == 1 && len(p.input) < 512 {
+				if k == " " {
+					p.input += k
+				} else {
+					p.input += todo.Clean(k)
+				}
 				p.alert = ""
 			}
 		}
-	case tea.PasteMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+	case tea.PasteMsg:
+		if !p.saving && len(p.input)+len(v.Content) <= 512 {
+			p.input += todo.Clean(v.Content)
+			p.alert = ""
+		}
+	case tea.MouseMotionMsg, tea.MouseReleaseMsg:
 	default:
 		return false
 	}
@@ -207,14 +236,18 @@ func (r *Rail) TaskView(w, h int, color bool) (tea.View, bool) {
 	lines := []string{Paint(color, "1;38;5;79", fmt.Sprintf(" ◆ Todoist · %d", len(p.seen.Items))), Paint(color, "38;5;239", strings.Repeat("─", w))}
 	var body []string
 	room := h - 3
-	hint := " ↑↓ 选择 · Enter 详情 · Esc 返回"
+	hint := " ↑↓ 选择 · Enter 详情 · e 设置时间 · Esc 返回"
 	if p.detail {
 		text, _ := p.seen.Detail(fmt.Sprint(p.index + 1))
 		body = strings.Split(ansi.Hardwrap(text, w-2, true), "\n")
-		hint = " ↑↓ 滚动 · Esc 返回 · F8 关闭"
+		hint = " e 设置时间 · due 明天 09:00 · duration 30m · deadline 明天 · Esc 返回"
 	} else {
 		for i, t := range p.seen.Items {
-			line := fmt.Sprintf(" T%02d  %-8s  %s", i+1, p.seen.Source(t), todo.Clean(t.Title))
+			timing := t.Timing()
+			if timing != "" {
+				timing += "  "
+			}
+			line := fmt.Sprintf(" T%02d  %-8s  %s%s", i+1, p.seen.Source(t), timing, todo.Clean(t.Title))
 			if i == p.index {
 				line = Paint(color, "1;7;38;5;81", "›"+line[1:])
 			}
@@ -234,11 +267,14 @@ func (r *Rail) TaskView(w, h int, color bool) (tea.View, bool) {
 	for len(lines) < h-1 {
 		lines = append(lines, "")
 	}
-	if p.alert != "" {
-		hint = p.alert
-	}
 	if p.input != "" {
 		hint = " › " + p.input + "▏"
+		if p.input == "time " {
+			hint += "  14:30 / 明天 09:00 / clear · Enter 保存"
+		}
+	}
+	if p.alert != "" {
+		hint = p.alert
 	}
 	lines = append(lines, Paint(color, "38;5;221", hint))
 	for i := range lines {

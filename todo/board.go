@@ -114,10 +114,13 @@ func (s Snapshot) Source(t Task) string {
 
 func (s *Snapshot) sort() {
 	due := func(t Task) string {
-		if t.Due == nil {
-			return "9999-12-31"
+		if when := t.When(); when != "" {
+			return when
 		}
-		return t.Due.Date
+		if t.Deadline != nil {
+			return t.Deadline.Date
+		}
+		return "9999-12-31 23:59"
 	}
 	sort.SliceStable(s.Items, func(i, j int) bool {
 		a, b := s.Items[i], s.Items[j]
@@ -274,6 +277,9 @@ func (b *Board) Sync(ctx context.Context, force bool) (Snapshot, error) {
 	return b.refresh(ctx, s)
 }
 func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, error) {
+	return b.add(ctx, title, o, nil)
+}
+func (b *Board) add(ctx context.Context, title string, o Origin, opts schedule) (Snapshot, error) {
 	title = Clean(title)
 	if title == "" {
 		return Snapshot{}, errors.New("请指定待办标题")
@@ -298,9 +304,12 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 				return s, e
 			}
 		}
-		for _, existing := range s.Items {
+		for i, existing := range s.Items {
 			if s.Sources[existing.ID].Key() == key || strings.HasSuffix(existing.Description, "X_WORK "+key) {
 				s.Sources[existing.ID] = o
+				if len(opts) > 0 {
+					return b.setSchedule(ctx, s, i, opts)
+				}
 				return s, b.save(s)
 			}
 		}
@@ -316,6 +325,10 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 		description += "\nX_WORK " + key
 	}
 	candidate := Task{Title: title, Description: description, Labels: labels}
+	candidate, fields, e := opts.plan(candidate, time.Now())
+	if e != nil {
+		return s, e
+	}
 	if b.demo != nil {
 		candidate.ID = fmt.Sprintf("d%d", b.nextDemo.Add(1))
 	} else {
@@ -329,7 +342,7 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 		if err := store.Save(d); err != nil {
 			return s, fmt.Errorf("待办草稿保存失败，未提交 · %w", err)
 		}
-		candidate, e = b.c.create(ctx, candidate)
+		candidate, e = b.c.create(ctx, candidate, fields)
 		if e != nil {
 			return s, fmt.Errorf("待办未确认 · 先 sync 核对 · x_work drafts show %s · %w", d.ID, e)
 		}
@@ -345,6 +358,47 @@ func (b *Board) Add(ctx context.Context, title string, o Origin) (Snapshot, erro
 	s.sort()
 	if e = b.save(s); e != nil {
 		return s, errors.New("Todoist 已创建，缓存写入失败，请刷新，勿重复提交")
+	}
+	return s, nil
+}
+
+// Resolve the displayed number once, then locate that task by ID under the
+// same cache lock as create/complete. Sorting must never retarget a write.
+func (b *Board) reschedule(ctx context.Context, seen Task, opts schedule) (Snapshot, error) {
+	unlock, err := b.lock(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer unlock()
+	s, err := b.Read()
+	if err != nil {
+		return s, err
+	}
+	for i, t := range s.Items {
+		if t.ID == seen.ID {
+			if t.Timing() != seen.Timing() {
+				return s, errors.New("任务时间已变化，请 sync 后重新选择")
+			}
+			return b.setSchedule(ctx, s, i, opts)
+		}
+	}
+	return s, errors.New("待办已更新，请重新选择")
+}
+func (b *Board) setSchedule(ctx context.Context, s Snapshot, index int, opts schedule) (Snapshot, error) {
+	item, fields, err := opts.plan(s.Items[index], time.Now())
+	if err != nil {
+		return s, err
+	}
+	if b.demo == nil {
+		item, err = b.c.schedule(ctx, item.ID, fields)
+		if err != nil {
+			return s, err
+		}
+	}
+	s.Items[index] = item
+	s.sort()
+	if err = b.save(s); err != nil {
+		return s, errors.New("Todoist 时间已更新，缓存写入失败，请 sync 核对")
 	}
 	return s, nil
 }

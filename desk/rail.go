@@ -14,6 +14,7 @@ import (
 
 type Rail struct {
 	pane    *taskPane
+	demo    bool
 	Board   *todo.Board
 	State   todo.Snapshot
 	Alert   string
@@ -27,7 +28,7 @@ type SnapshotMsg struct {
 }
 
 func NewRail(demo, offline bool) *Rail {
-	r := &Rail{Offline: offline}
+	r := &Rail{Offline: offline, demo: demo}
 	if demo {
 		r.Board = todo.Demo()
 		r.Offline = true
@@ -64,6 +65,13 @@ func (r *Rail) Refresh(force bool) tea.Cmd {
 }
 func (r *Rail) Handle(msg tea.Msg) (tea.Cmd, bool) {
 	switch x := msg.(type) {
+	case tea.KeyPressMsg:
+		if r.pane != nil && x.String() == "enter" {
+			return r.scheduleInput()
+		}
+	case TaskTimeResult:
+		r.finishSchedule(x)
+		return nil, true
 	case tick:
 		if r.Busy {
 			return clock(), true
@@ -141,15 +149,23 @@ func (r *Rail) Rows(w, h int, color bool) []string {
 		colorKey := map[string]string{"GitHub": "147", "Slack": "177", "WeChat": "78", "Telegram": "75", "WhatsApp": "114", "Mail": "117", "Notion": "111", "X_WORK": "220", "Todoist": "209", "Calendar": "141", "Drive": "219"}[r.State.Source(t)]
 		label := Paint(color, "38;5;"+colorKey, r.State.Source(t))
 		due := ""
-		if t.Due != nil {
-			date := todo.Clean(t.Due.Date)
-			if len(date) >= 10 {
-				date = date[:10]
+		date := t.When()
+		if date == "" && t.Deadline != nil {
+			date = todo.Clean(t.Deadline.Date)
+		}
+		if date != "" {
+			today := time.Now().Format("2006-01-02")
+			soon := date <= today || strings.HasPrefix(date, today+" ")
+			if len(date) == 16 && w < 31 {
+				date = date[5:]
 			}
-			if date <= time.Now().Format("2006-01-02") {
+			if soon {
 				due = gold(date)
 			} else {
 				due = soft(date)
+			}
+			if t.When() == "" {
+				due = "!" + due
 			}
 		}
 		rows[pos] = gold(fmt.Sprintf("T%02d", i+1)) + " " + label + "  " + due
@@ -164,7 +180,7 @@ func (r *Rail) Rows(w, h int, color bool) []string {
 	}
 	if h >= 6 {
 		rows[h-2] = soft("F8 浏览 · 点击查看详情")
-		rows[h-1] = soft("todo T01 · todo done T01")
+		rows[h-1] = soft("F8 → e 改时间 · todo T01")
 	}
 	for i, v := range rows {
 		rows[i] = Fit(v, w)

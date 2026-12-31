@@ -48,10 +48,20 @@ func (s Snapshot) Detail(ref string) (string, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "  ◆  Todoist · T%02d · %s\n\n  %s\n", n, s.Source(t), Clean(t.Title))
 	if t.Due != nil {
-		out.WriteString("\n  截止  " + Clean(t.Due.Date))
+		out.WriteString("\n  计划  " + t.When())
 		if t.Due.Recurring {
-			out.WriteString(" · 重复")
+			out.WriteString(" · 重复 " + Clean(t.Due.Rule))
 		}
+	}
+	if v := t.Duration; v != nil {
+		unit := "分钟"
+		if v.Unit == "day" {
+			unit = "天"
+		}
+		fmt.Fprintf(&out, "\n  时长  %d %s", v.Amount, unit)
+	}
+	if t.Deadline != nil {
+		out.WriteString("\n  截止  " + Clean(t.Deadline.Date))
 	}
 	if t.Priority >= 1 && t.Priority <= 4 {
 		fmt.Fprintf(&out, "\n  优先级  P%d", 5-t.Priority)

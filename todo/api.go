@@ -30,15 +30,14 @@ type Client struct {
 	http    *http.Client
 }
 type Task struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"content"`
-	Description string   `json:"description,omitempty"`
-	Labels      []string `json:"labels,omitempty"`
-	Priority    int      `json:"priority,omitempty"`
-	Due         *struct {
-		Date      string `json:"date"`
-		Recurring bool   `json:"is_recurring"`
-	} `json:"due,omitempty"`
+	ID          string    `json:"id"`
+	Title       string    `json:"content"`
+	Description string    `json:"description,omitempty"`
+	Labels      []string  `json:"labels,omitempty"`
+	Priority    int       `json:"priority,omitempty"`
+	Due         *Due      `json:"due,omitempty"`
+	Duration    *Duration `json:"duration,omitempty"`
+	Deadline    *Deadline `json:"deadline,omitempty"`
 }
 
 func Clean(v string) string {
@@ -162,9 +161,12 @@ func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 		cursor = page.Next
 	}
 }
-func (c *Client) create(ctx context.Context, t Task) (Task, error) {
+func (c *Client) create(ctx context.Context, t Task, fields map[string]any) (Task, error) {
 	var item Task
 	in := map[string]any{"content": t.Title, "description": t.Description, "labels": t.Labels}
+	for k, v := range fields {
+		in[k] = v
+	}
 	if e := c.call(ctx, "POST", "/tasks", in, &item); e != nil {
 		return Task{}, e
 	}
@@ -172,6 +174,19 @@ func (c *Client) create(ctx context.Context, t Task) (Task, error) {
 		return Task{}, errors.New("未能核对 Todoist 回执，请先刷新")
 	}
 	return item, nil
+}
+func (c *Client) schedule(ctx context.Context, id string, fields map[string]any) (Task, error) {
+	if !validID.MatchString(id) || len(fields) == 0 {
+		return Task{}, errors.New("无效的任务或时间")
+	}
+	var updated Task
+	if err := c.call(ctx, "POST", "/tasks/"+id, fields, &updated); err != nil {
+		return Task{}, err
+	}
+	if updated.ID != id || updated.Title == "" {
+		return Task{}, errors.New("Todoist 回执不匹配，请先 sync 核对")
+	}
+	return updated, nil
 }
 func (c *Client) close(ctx context.Context, id string, reopen bool) error {
 	if !validID.MatchString(id) {

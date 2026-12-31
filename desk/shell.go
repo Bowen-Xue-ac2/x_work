@@ -250,7 +250,14 @@ func (s *Shell) complete(backward bool) {
 	if len(s.choices) == 0 {
 		s.choices = s.Complete(line[:start], line[start:])
 		head := strings.ToLower(strings.TrimSpace(line[:start]))
-		if head == "cd" || head == "todo" || head == "todo open" {
+		if head == "todo" {
+			for _, key := range []string{"due", "time", "duration", "deadline", "repeat"} {
+				if strings.HasPrefix(key, line[start:]) && !slices.Contains(s.choices, key) {
+					s.choices = append(s.choices, key)
+				}
+			}
+		}
+		if head == "cd" || head == "todo" || head == "todo open" || strings.HasPrefix(head, "todo ") && todo.IsScheduleCommand(strings.TrimPrefix(head, "todo ")) {
 			seen := s.Rail.State
 			if s.frozen != nil {
 				seen = *s.frozen
@@ -298,6 +305,12 @@ func (s *Shell) onTodoList() bool {
 
 func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, ok := s.Rail.Handle(msg); ok {
+		if v, edited := msg.(TaskTimeResult); edited && v.err == nil && s.onTodoList() {
+			seen := s.Rail.State
+			s.listView = &seen
+			s.screen = s.Rail.State.List() + "\n"
+			s.taskView = s.Rail.State
+		}
 		return s, cmd
 	}
 	if !s.busy && s.Rail.TaskInput(msg, s.Width, s.Height, s.frozen) {

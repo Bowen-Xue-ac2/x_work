@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,8 +15,26 @@ import (
 	"golang.org/x/term"
 )
 
-const usage = "x_work todo [list | T01 | open T01 | sync | add TITLE | done T01 | undo | status | login] [--json] [--demo]"
+const usage = `x_work todo / x_todo   [--demo] [--json]
+  list · open T01 · sync · done T01 · undo · status · login
+  add 交报告 --due 明天 09:30 --duration 45m --deadline 后天
+  time T01 14:30          保留已有日期，无日期时用今天
+  due T01 2027-01-08 09:00   本地时间，可用 today / tomorrow / 今天 / 明天 / 后天
+  due T01 2027-01-08         设为全天
+  duration T01 1h30m      支持分钟、小时、天
+  deadline T01 2027-01-10    单独设置硬截止日期
+  repeat T01 every Monday at 09:00   由 Todoist 解析英文重复规则
+  time T01 clear          去掉钟点，保留日期
+  due T01 clear           清除计划和重复
+  duration T01 clear · deadline T01 clear
+  F8 → 选中任务 → e → 输入时间 → Enter 保存 · Esc 取消
+  任务改期后可能重新排序，请使用新编号`
 
+// The external VPN panel has its own process and may still be displaying an
+// older numbered page. Bind edits to the exact item and schedule it showed.
+func panelKey(t todo.Task) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(t.ID+"\x00"+t.Timing())))
+}
 func command(ctx context.Context, args []string) error {
 	var filtered []string
 	color := os.Getenv("NO_COLOR") == ""
@@ -71,7 +90,16 @@ func command(ctx context.Context, args []string) error {
 		}
 		s.Complete = func(prefix, word string) []string {
 			var choices []string
-			for _, v := range []string{"list", "open T", "sync", "add ", "done T", "undo", "quit"} {
+			if todo.IsScheduleCommand(strings.TrimSpace(prefix)) {
+				for i := range s.Rail.State.Items {
+					ref := fmt.Sprintf("T%02d", i+1)
+					if strings.HasPrefix(ref, strings.ToUpper(word)) {
+						choices = append(choices, ref)
+					}
+				}
+				return choices
+			}
+			for _, v := range []string{"list", "open T", "sync", "add ", "done T", "time ", "due ", "duration ", "deadline ", "repeat ", "undo", "quit"} {
 				if strings.HasPrefix(v, word) {
 					choices = append(choices, v)
 				}
@@ -89,7 +117,7 @@ func command(ctx context.Context, args []string) error {
 		} else {
 			fmt.Fprintln(&s.Capture, todo.ErrLogin)
 		}
-		fmt.Fprintln(&s.Capture, "  F8 浏览    open T01    add TITLE    done T01    undo    sync    quit")
+		fmt.Fprintln(&s.Capture, "  F8 → e 设置时间    time T01 14:30    open T01    help    quit")
 		return s.Run()
 	}
 	var b *todo.Board
@@ -106,6 +134,18 @@ func command(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
+	if len(args) >= 5 && args[0] == "panel" && args[1] == "time" {
+		task, err := s.Pick(args[2])
+		if err != nil || args[3] != panelKey(task) {
+			return fmt.Errorf("待办已变化，请刷新后重选")
+		}
+		fields := strings.Fields(strings.Join(args[4:], " "))
+		if len(fields) == 0 {
+			return fmt.Errorf("请输入时间")
+		}
+		_, e = b.Execute(ctx, s, append([]string{"time", args[2]}, fields...), nil)
+		return e
+	}
 	if len(args) == 1 && args[0] == "panel" || len(args) == 2 && args[0] == "panel" && args[1] == "details" {
 		if term.IsTerminal(int(os.Stdout.Fd())) {
 			return fmt.Errorf("use x_todo list")
@@ -118,10 +158,11 @@ func command(ctx context.Context, args []string) error {
 		for i, t := range s.Items[:min(30, len(s.Items))] {
 			row := map[string]string{"title": todo.Clean(t.Title), "label": s.Source(t)}
 			if len(args) == 2 {
+				row["key"] = panelKey(t)
 				row["detail"], _ = s.Detail(fmt.Sprint(i + 1))
 			}
-			if t.Due != nil {
-				row["due"] = todo.Clean(t.Due.Date)
+			if t.Timing() != "" {
+				row["due"] = t.Timing()
 			}
 			out = append(out, row)
 		}
