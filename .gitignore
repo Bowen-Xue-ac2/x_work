@@ -3,6 +3,10 @@
 !/.gitignore
 !/.gitmodules
 !/README.md
+!/agent.md
+!/transfer/
+/transfer/*
+!/transfer/*.go
 !/x_work.ps1
 !/x_mail/
 !/x_notion/

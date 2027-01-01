@@ -83,6 +83,36 @@ if ($demo) { $args = @() }
 if ($args.Count -eq 1 -and $args[0] -eq '--version') { 'X_WORK β'; return }
 if ($args.Count -gt 0) {
     $choice = $args[0]
+    if ($choice -eq 'agent') {
+        $scriptFile = Get-Item -LiteralPath $PSCommandPath
+        if ($scriptFile.LinkType) { $scriptFile = $scriptFile.ResolveLinkTarget($true) }
+        Get-Content -LiteralPath (Join-Path $scriptFile.DirectoryName 'agent.md') -Encoding utf8
+        return
+    }
+    if ($choice -in 'files','attachments' -or ($choice -in '--help','-h','help' -and $args[1] -in 'files','attachments')) {
+        function Write-FileHeading([string]$Title) {
+            if ($plain -or [Console]::IsOutputRedirected) { "  ◆  $Title" }
+            else { "  $([char]27)[1;38;5;81m◆  $Title$([char]27)[0m" }
+        }
+        Write-FileHeading 'Chat  ·  x_work chat'
+        '  1–5 → open N → Ctrl+O or files → download 12 all'
+        '  files 12                         List files on message 12'
+        '  download 12 1,3-5 --out "D:\My files"'
+        '  upload "D:\My files\report.pdf"  Preview target and files'
+        '  upload --apply                   Send the preview once · Esc cancels'
+        Write-FileHeading 'Mail  ·  x_work mail shell'
+        '  fetch INBOX                      Use the UID shown by fetch'
+        '  files INBOX 42                   List parts of UID 42'
+        '  download INBOX 42 all --out "D:\My files"'
+        '  upload report.pdf notes.txt --to reader@example.org --subject "Review"'
+        '  upload --apply                   Send the last preview · cancel discards'
+        '  For a one-shot send, add --apply to the full upload command.'
+        '  PowerShell / CMD direct access     x_work mail files INBOX 42 --json'
+        Write-FileHeading 'Local storage'
+        '  Default Downloads · existing files kept · quote paths with spaces'
+        '  x_work agent     Platform limits, safeguards and verification'
+        return
+    }
     if ($choice -eq 'drafts') {
         & (Join-Path $env:LOCALAPPDATA 'Programs\X_work\x_todo.exe') @args
         exit $LASTEXITCODE
@@ -98,6 +128,8 @@ if ($args.Count -gt 0) {
         'Task   x_work task   ·   x_work task ports 7897   ·   x_work task --help'
         'Notice   Enter preview   O open   Ctrl+T add to Todoist   L chat logins'
         'Chat   1 / 2 Slack   3 WeChat   4 Telegram   5 WhatsApp   x_work tg   x_work wa'
+        'Files  x_work files   ·   x_work mail shell   ·   x_work chat → Ctrl+O'
+        'Guide  x_work agent   ·   x_work CLIENT --help'
         'Login  x_chat pair   x_work pair 3    WeChat background  x_chat session status'
         'Back   cd or cd ..    Home   cd home'
         'Drafts  x_work drafts   ·   drafts show ID   ·   drafts export ID FILE'
