@@ -32,7 +32,7 @@ Mail upload previews by default. Confirm the account, recipients, subject, body 
 
 ## Protect local data
 
-- Default downloads go to the user's Downloads directory. Existing filenames receive numeric suffixes. Downloads never require opening a file or importing it into another service.
+- Default downloads go to the user's Downloads directory. If access is denied there, WeChat saves the file under the current account's local `downloads/saved` folder and shows the full path. An explicit `--out` never falls back to a different directory. Existing filenames receive numeric suffixes. Downloads never require opening a file or importing it into another service.
 - The shared transfer layer limits each upload batch and each saved file to 100 MiB. Provider limits can be lower. Keep secrets, account identifiers, message content, local paths, session stores and downloaded files outside Git.
 - Use synthetic files and isolated test accounts. Obtain explicit authorization for external sends, private data access, account changes, installed binary replacement and publication. Scope the authorization to the intended action and destination.
 
